@@ -13,7 +13,7 @@ from astrbot.api import AstrBotConfig, logger
 from astrbot.api.all import MessageChain, MessageEventResult
 from astrbot.api.event import filter, AstrMessageEvent
 from astrbot.api.message_components import Plain
-from astrbot.api.star import Context, Star, register
+from astrbot.api.star import Context, Star, StarTools, register
 
 # 插件元数据
 PLUGIN_NAME = "astrbot_plugin_github_monitor"
@@ -24,7 +24,7 @@ try:
 except ImportError:
     from hub_bridge import HUB_PROTOCOL_VERSION, emit_hub_event
 
-PLUGIN_VERSION = "1.4.0"
+PLUGIN_VERSION = "1.5.0"
 
 # GitHub API 基础地址与请求头
 GITHUB_API = "https://api.github.com"
@@ -57,13 +57,30 @@ class GitHubMonitorPlugin(Star):
         super().__init__(context)
         self.config = config or {}
 
-        # 数据目录
-        self.data_dir = os.path.join(
+        # 数据目录：优先使用 AstrBot 官方 StarTools.get_data_dir()
+        try:
+            self.data_dir = os.path.abspath(str(StarTools.get_data_dir(PLUGIN_NAME)))
+        except Exception:
+            self.data_dir = os.path.join(
+                os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                "plugin_data",
+                PLUGIN_NAME,
+            )
+        os.makedirs(self.data_dir, exist_ok=True)
+        _legacy_dir = os.path.join(
             os.path.dirname(os.path.dirname(os.path.abspath(__file__))),
             "plugin_data",
             PLUGIN_NAME,
         )
-        os.makedirs(self.data_dir, exist_ok=True)
+        if os.path.isdir(_legacy_dir) and os.path.abspath(_legacy_dir) != self.data_dir:
+            import shutil
+            try:
+                for _fn in os.listdir(_legacy_dir):
+                    _sp, _dp = os.path.join(_legacy_dir, _fn), os.path.join(self.data_dir, _fn)
+                    if os.path.isfile(_sp) and not os.path.exists(_dp):
+                        shutil.copy2(_sp, _dp)
+            except Exception:
+                pass
 
         # 状态文件（持久化：token、监控仓库、订阅会话、上次已知更新位置）
         self._state_file = os.path.join(self.data_dir, "state.json")
