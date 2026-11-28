@@ -70,7 +70,7 @@ AstrBot 插件：监控 GitHub 仓库更新（提交 / Release / 标签 / Issue 
 
 ## 数据存储
 
-状态保存在插件数据目录 `data/plugins/astrbot_plugin_github_monitor/plugin_data/astrbot_plugin_github_monitor/` 下：
+状态通过 `StarTools.get_data_dir()` 保存在 AstrBot 标准插件数据目录 `data/plugin_data/astrbot_plugin_github_monitor/` 下：
 
 | 文件 | 内容 |
 | --- | --- |
