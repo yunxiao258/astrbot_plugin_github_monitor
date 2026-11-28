@@ -8,12 +8,11 @@ import time
 from datetime import datetime, timedelta, timezone
 
 import aiohttp
-
 from astrbot.api import AstrBotConfig, logger
 from astrbot.api.all import MessageChain, MessageEventResult
-from astrbot.api.event import filter, AstrMessageEvent
+from astrbot.api.event import AstrMessageEvent, filter
 from astrbot.api.message_components import Plain
-from astrbot.api.star import Context, Star, StarTools, register
+from astrbot.api.star import Context, Star, StarTools
 
 # 插件元数据
 PLUGIN_NAME = "astrbot_plugin_github_monitor"
@@ -24,7 +23,7 @@ try:
 except ImportError:
     from hub_bridge import HUB_PROTOCOL_VERSION, emit_hub_event
 
-PLUGIN_VERSION = "1.5.1"
+PLUGIN_VERSION = "1.5.2"
 
 # GitHub API 基础地址与请求头
 GITHUB_API = "https://api.github.com"
@@ -48,7 +47,6 @@ _DAILY_KEEP_DAYS = 30
 _TREND_CHART_BARS = "▁▂▃▄▅▆▇█"
 
 
-@register(PLUGIN_NAME, PLUGIN_AUTHOR, PLUGIN_DESC, PLUGIN_VERSION)
 class GitHubMonitorPlugin(Star):
     HUB_PROTOCOL_VERSION = HUB_PROTOCOL_VERSION
     """GitHub 仓库监控插件"""
@@ -62,7 +60,9 @@ class GitHubMonitorPlugin(Star):
             self.data_dir = os.path.abspath(str(StarTools.get_data_dir(PLUGIN_NAME)))
         except Exception:
             self.data_dir = os.path.join(
-                os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))),
+                os.path.dirname(
+                    os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+                ),
                 "plugin_data",
                 PLUGIN_NAME,
             )
@@ -75,9 +75,13 @@ class GitHubMonitorPlugin(Star):
         )
         if os.path.isdir(_legacy_dir) and os.path.abspath(_legacy_dir) != self.data_dir:
             import shutil
+
             try:
                 for _fn in os.listdir(_legacy_dir):
-                    _sp, _dp = os.path.join(_legacy_dir, _fn), os.path.join(self.data_dir, _fn)
+                    _sp, _dp = (
+                        os.path.join(_legacy_dir, _fn),
+                        os.path.join(self.data_dir, _fn),
+                    )
                     if os.path.isfile(_sp) and not os.path.exists(_dp):
                         shutil.copy2(_sp, _dp)
             except Exception:
@@ -133,13 +137,23 @@ class GitHubMonitorPlugin(Star):
         return {
             "version": PLUGIN_VERSION,
             "status": "online",
-            "metrics": {"监控仓库": len(repos), "订阅会话": len(self._subscribers()), "巡检运行": "是" if self._running else "否"},
+            "metrics": {
+                "监控仓库": len(repos),
+                "订阅会话": len(self._subscribers()),
+                "巡检运行": "是" if self._running else "否",
+            },
             "actions": ["list_repos", "trigger_check"],
         }
 
     async def hub_action(self, action: str, params: dict | None = None) -> dict:
         if action == "list_repos":
-            return {"ok": True, "data": {"repos": sorted(self._state.get("repos", {}).keys()), "subscribers": len(self._subscribers())}}
+            return {
+                "ok": True,
+                "data": {
+                    "repos": sorted(self._state.get("repos", {}).keys()),
+                    "subscribers": len(self._subscribers()),
+                },
+            }
         if action == "trigger_check":
             await self._broadcast_updates()
             return {"ok": True, "data": {"checked": len(self._state.get("repos", {}))}}
@@ -150,9 +164,9 @@ class GitHubMonitorPlugin(Star):
     def _load_state(self) -> dict:
         """从磁盘加载状态"""
         default_state = {
-            "token": "",           # GitHub Token（/gh settoken 写入，覆盖配置项）
-            "repos": {},           # {owner/repo: {"last_commit": sha, "last_release": tag_name, "last_tag": tag_name}}
-            "subscribers": [],     # 订阅推送的会话 unified_msg_origin 列表
+            "token": "",  # GitHub Token（/gh settoken 写入，覆盖配置项）
+            "repos": {},  # {owner/repo: {"last_commit": sha, "last_release": tag_name, "last_tag": tag_name}}
+            "subscribers": [],  # 订阅推送的会话 unified_msg_origin 列表
             "initialized": set(),  # 已初始化基线（首次添加只设基线不通知）的仓库
         }
         try:
@@ -175,8 +189,7 @@ class GitHubMonitorPlugin(Star):
             default_state["repos"] = {}
         # 仓库值为 dict 的类型防御：非法条目直接丢弃，避免检查阶段 AttributeError
         default_state["repos"] = {
-            k: v for k, v in default_state["repos"].items()
-            if isinstance(v, dict)
+            k: v for k, v in default_state["repos"].items() if isinstance(v, dict)
         }
         if not isinstance(default_state.get("token"), str):
             default_state["token"] = ""
@@ -255,9 +268,9 @@ class GitHubMonitorPlugin(Star):
     @staticmethod
     def _trim_trends(trends: dict, keep_days: int = _TREND_KEEP_DAYS) -> None:
         """就地截断 Star 历史：仅保留最近 keep_days 天（YYYY-MM-DD 字符串按字典序比较）"""
-        cutoff = (
-            datetime.now(TIMEZONE_BJ) - timedelta(days=keep_days - 1)
-        ).strftime("%Y-%m-%d")
+        cutoff = (datetime.now(TIMEZONE_BJ) - timedelta(days=keep_days - 1)).strftime(
+            "%Y-%m-%d"
+        )
         for repo in list(trends.keys()):
             kept = {d: v for d, v in trends[repo].items() if d >= cutoff}
             if kept:
@@ -309,9 +322,7 @@ class GitHubMonitorPlugin(Star):
             ).strftime("%Y-%m-%d")
             for repo in list(self._daily_stats.keys()):
                 self._daily_stats[repo] = {
-                    d: v
-                    for d, v in self._daily_stats[repo].items()
-                    if d >= cutoff
+                    d: v for d, v in self._daily_stats[repo].items() if d >= cutoff
                 }
                 if not self._daily_stats[repo]:
                     self._daily_stats.pop(repo, None)
@@ -338,7 +349,9 @@ class GitHubMonitorPlugin(Star):
         parts = t.split("/")
         if len(parts) == 2 and parts[0] and parts[1]:
             # 只允许仓库名常用字符，防止注入
-            if re.fullmatch(r"[\w.\-]+", parts[0]) and re.fullmatch(r"[\w.\-]+", parts[1]):
+            if re.fullmatch(r"[\w.\-]+", parts[0]) and re.fullmatch(
+                r"[\w.\-]+", parts[1]
+            ):
                 return f"{parts[0]}/{parts[1]}"
         return None
 
@@ -363,9 +376,7 @@ class GitHubMonitorPlugin(Star):
                 stored = dpapi_decrypt(stored[6:])
             except Exception:  # noqa: BLE001
                 stored = ""
-        return stored.strip() or str(
-            self.config.get("github_token", "") or ""
-        ).strip()
+        return stored.strip() or str(self.config.get("github_token", "") or "").strip()
 
     def _subscribers(self) -> list[str]:
         """获取订阅会话列表（去重）"""
@@ -415,7 +426,9 @@ class GitHubMonitorPlugin(Star):
         proxy = str(self.config.get("proxy", "") or "").strip()
         req_kw = {"proxy": proxy} if proxy else {}
         try:
-            async with session.get(url, params=params, headers=headers, **req_kw) as resp:
+            async with session.get(
+                url, params=params, headers=headers, **req_kw
+            ) as resp:
                 status = resp.status
                 if status == 204:
                     return status, None
@@ -424,7 +437,7 @@ class GitHubMonitorPlugin(Star):
                 except Exception:
                     data = None
                 return status, data
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.warning(f"GitHub API 请求超时: {path}")
             return 0, None
         except aiohttp.ClientError as e:
@@ -466,7 +479,9 @@ class GitHubMonitorPlugin(Star):
         )
         if status == 200 and isinstance(data, list):
             # issues 端点会混入 PR，pull_request 字段存在即为 PR
-            return [i for i in data if isinstance(i, dict) and not i.get("pull_request")]
+            return [
+                i for i in data if isinstance(i, dict) and not i.get("pull_request")
+            ]
         return []
 
     async def _get_pulls(self, repo: str, per_page: int = 10) -> list[dict]:
@@ -498,7 +513,9 @@ class GitHubMonitorPlugin(Star):
             )
         else:
             # 未配置 Token：按账号名查询公开仓库（配置文件默认账号或指定用户名）
-            owner = str(self.config.get("default_owner", "") or "").strip() or "yunxiao258"
+            owner = (
+                str(self.config.get("default_owner", "") or "").strip() or "yunxiao258"
+            )
             status, data = await self._gh_request(
                 f"/users/{owner}/repos", params={"per_page": 100, "sort": "updated"}
             )
@@ -574,8 +591,7 @@ class GitHubMonitorPlugin(Star):
             return True
         labels = item.get("labels") or []
         names = [
-            (l.get("name") or "") if isinstance(l, dict) else ""
-            for l in labels
+            (lbl.get("name") or "") if isinstance(lbl, dict) else "" for lbl in labels
         ]
         text = " ".join(names).lower()
         return any(tag in text for tag in tags)
@@ -602,7 +618,7 @@ class GitHubMonitorPlugin(Star):
                 )
                 summary = (getattr(resp, "completion_text", "") or "").strip()
             return summary[:200] or None
-        except asyncio.TimeoutError:
+        except TimeoutError:
             logger.warning("AI 摘要生成超时")
             return None
         except Exception as e:
@@ -646,7 +662,9 @@ class GitHubMonitorPlugin(Star):
         async with self._check_lock:  # 互斥：防止定时与手动并发重复推送
             return await self._check_repo_updates_locked(repo, save=True)
 
-    async def _check_repo_updates_locked(self, repo: str, save: bool = True) -> list[dict]:
+    async def _check_repo_updates_locked(
+        self, repo: str, save: bool = True
+    ) -> list[dict]:
         """持锁状态下的检查实现（勿直接调用）"""
         # 仓库状态不存在则创建（/_gh add 之外的首次检查）；删除操作与检查互斥由 _check_lock 保证
         repo_state = self._state.setdefault("repos", {}).setdefault(
@@ -660,7 +678,9 @@ class GitHubMonitorPlugin(Star):
             },
         )
         initialized = self._state.setdefault("initialized", set())
-        max_events = max(1, self._safe_int(self.config.get("max_events_per_check", 5), 5))
+        max_events = max(
+            1, self._safe_int(self.config.get("max_events_per_check", 5), 5)
+        )
         # 星标数下限过滤：低于阈值直接跳过（基线不推进，后续涨星后仍会正常推送）
         min_stars = self._safe_int(self.config.get("min_stars", 0), 0)
         if min_stars > 0 and await self._get_repo_stars(repo) < min_stars:
@@ -765,7 +785,9 @@ class GitHubMonitorPlugin(Star):
                         stats_delta["issues"] = len(new_issues)
                         # 标签过滤：issue_tags 为空则全部通过（纯内存操作，不额外请求 API）
                         issue_tags = self._tag_list(self.config.get("issue_tags", ""))
-                        kept = [i for i in new_issues if self._matches_tags(i, issue_tags)]
+                        kept = [
+                            i for i in new_issues if self._matches_tags(i, issue_tags)
+                        ]
                         if kept:
                             await self._attach_summaries("issue", kept)
                             updates.append({"type": "issue", "items": kept})
@@ -829,23 +851,32 @@ class GitHubMonitorPlugin(Star):
                 for idx, c in enumerate(items, 1):
                     commit = c.get("commit", {})
                     sha_short = (c.get("sha") or "")[:7]
-                    message = (commit.get("message") or "").split("\n")[0].strip() or "(无提交说明)"
+                    message = (commit.get("message") or "").split("\n")[
+                        0
+                    ].strip() or "(无提交说明)"
                     author = (commit.get("author") or {}).get("name", "未知")
                     author_email = (commit.get("author") or {}).get("email", "")
-                    date_str = self._format_time((commit.get("author") or {}).get("date"))
+                    date_str = self._format_time(
+                        (commit.get("author") or {}).get("date")
+                    )
                     lines.append(f"🆕 新提交 #{idx}")
                     lines.append(f"🔖 SHA: {sha_short}")
                     lines.append(f"💬 信息: {message}")
                     # AI 摘要（检查阶段已生成到 _summary）
                     if c.get("_summary"):
                         lines.append(f"🤖 摘要: {c['_summary']}")
-                    lines.append(f"👤 作者: {author}" + (f" <{author_email}>" if author_email else ""))
+                    lines.append(
+                        f"👤 作者: {author}"
+                        + (f" <{author_email}>" if author_email else "")
+                    )
                     lines.append(f"🕐 时间: {date_str}")
                     # 变更统计在检查阶段已预取到 _stats 字段
                     stats = c.get("_stats")
                     if stats:
                         lines.append(f"📈 变更: +{stats[0]} / -{stats[1]} 行")
-                    lines.append(f"🔗 {c.get('html_url') or f'https://github.com/{repo}/commit/{sha_short}'}")
+                    lines.append(
+                        f"🔗 {c.get('html_url') or f'https://github.com/{repo}/commit/{sha_short}'}"
+                    )
                     if idx < len(items):
                         lines.append("")
             elif kind == "release":
@@ -865,7 +896,9 @@ class GitHubMonitorPlugin(Star):
                     elif body:
                         body_short = body[:200] + ("…" if len(body) > 200 else "")
                         lines.append(f"📄 说明: {body_short}")
-                    lines.append(f"🔗 {r.get('html_url') or f'https://github.com/{repo}/releases/tag/{tag}'}")
+                    lines.append(
+                        f"🔗 {r.get('html_url') or f'https://github.com/{repo}/releases/tag/{tag}'}"
+                    )
                     if idx < len(items):
                         lines.append("")
             elif kind == "tag":
@@ -900,8 +933,10 @@ class GitHubMonitorPlugin(Star):
                 for idx, p in enumerate(items, 1):
                     num = p.get("number", "")
                     title = (p.get("title") or "").strip() or "(无标题)"
-                    state = "✅ 已合并" if p.get("merged") else (
-                        "🔀 待合并" if p.get("state") == "open" else "❌ 已关闭"
+                    state = (
+                        "✅ 已合并"
+                        if p.get("merged")
+                        else ("🔀 待合并" if p.get("state") == "open" else "❌ 已关闭")
                     )
                     author = (p.get("user") or {}).get("login", "未知")
                     created = self._format_time(p.get("created_at"))
@@ -982,8 +1017,21 @@ class GitHubMonitorPlugin(Star):
                     msg = self._build_update_message(repo, result)
                     await self._send_to_subscribers(msg)
                     subs = self._subscribers()
-                    ev_name = "github_monitor.release_found" if result.get("releases") else "github_monitor.update_found"
-                    emit_hub_event(PLUGIN_NAME, ev_name, {"repo": repo, "umo": subs[0] if subs else "", "summary": msg[:280]}, self.context)
+                    ev_name = (
+                        "github_monitor.release_found"
+                        if result.get("releases")
+                        else "github_monitor.update_found"
+                    )
+                    emit_hub_event(
+                        PLUGIN_NAME,
+                        ev_name,
+                        {
+                            "repo": repo,
+                            "umo": subs[0] if subs else "",
+                            "summary": msg[:280],
+                        },
+                        self.context,
+                    )
                     await asyncio.sleep(0.5)  # 避免连续推送过快
             except Exception as e:
                 logger.error(f"检查仓库 {repo} 更新失败: {e}")
@@ -1020,7 +1068,9 @@ class GitHubMonitorPlugin(Star):
     async def _monitor_loop(self):
         """后台轮询循环（配置非法时回退默认间隔，任务不会死亡）
         每轮依次：检查更新推送 → 记录 Star 趋势 → 判断是否到点发送每日日报"""
-        interval = max(1, self._safe_int(self.config.get("check_interval_minutes", 5), 5)) * 60
+        interval = (
+            max(1, self._safe_int(self.config.get("check_interval_minutes", 5), 5)) * 60
+        )
         while self._running:
             try:
                 await self._broadcast_updates()
@@ -1035,7 +1085,9 @@ class GitHubMonitorPlugin(Star):
 
     # ========== Star 趋势追踪 ==========
 
-    def _record_star(self, repo: str, stars: int, date: str | None = None) -> str | None:
+    def _record_star(
+        self, repo: str, stars: int, date: str | None = None
+    ) -> str | None:
         """记录单仓库当日 Star 数（同天只保留最新值）并检测 24h 增长提醒；
         返回提醒文本（无需提醒或数据不足返回 None）"""
         date = date or datetime.now(TIMEZONE_BJ).strftime("%Y-%m-%d")
@@ -1045,7 +1097,9 @@ class GitHubMonitorPlugin(Star):
         hist[date] = stars
         self._trim_trends(self._trends)  # 写后即时截断，防止文件膨胀
         # 24h 增长提醒：需有昨日记录可对比，且当日未提醒过
-        threshold = max(1, self._safe_int(self.config.get("star_alert_threshold", 10), 10))
+        threshold = max(
+            1, self._safe_int(self.config.get("star_alert_threshold", 10), 10)
+        )
         try:
             yesterday = (
                 datetime.strptime(date, "%Y-%m-%d") - timedelta(days=1)
@@ -1077,7 +1131,17 @@ class GitHubMonitorPlugin(Star):
                 if alert:
                     alerts.append(alert)
                     subs = self._subscribers()
-                    emit_hub_event(PLUGIN_NAME, "github_monitor.star_alert", {"repo": repo, "stars": stars, "umo": subs[0] if subs else "", "summary": alert[:280]}, self.context)
+                    emit_hub_event(
+                        PLUGIN_NAME,
+                        "github_monitor.star_alert",
+                        {
+                            "repo": repo,
+                            "stars": stars,
+                            "umo": subs[0] if subs else "",
+                            "summary": alert[:280],
+                        },
+                        self.context,
+                    )
             except Exception as e:
                 logger.warning(f"记录 {repo} Star 趋势失败: {e}")
         if save:
@@ -1158,9 +1222,9 @@ class GitHubMonitorPlugin(Star):
     def _build_daily_report(self, date_str: str | None = None) -> str:
         """生成指定日期（默认昨日）的趋势日报纯文本；
         数据来源：daily_stats.json（更新计数）+ trends.json（Star 变化），不请求 API"""
-        date = date_str or (
-            datetime.now(TIMEZONE_BJ) - timedelta(days=1)
-        ).strftime("%Y-%m-%d")
+        date = date_str or (datetime.now(TIMEZONE_BJ) - timedelta(days=1)).strftime(
+            "%Y-%m-%d"
+        )
         try:
             prev_date = (
                 datetime.strptime(date, "%Y-%m-%d") - timedelta(days=1)
@@ -1174,8 +1238,9 @@ class GitHubMonitorPlugin(Star):
         any_data = False
         for repo in repos:
             day = (self._daily_stats.get(repo) or {}).get(date)
-            has_stats = day is not None and any(day.get(k, 0) for k in
-                                                ("commits", "releases", "tags", "issues", "prs"))
+            has_stats = day is not None and any(
+                day.get(k, 0) for k in ("commits", "releases", "tags", "issues", "prs")
+            )
             # Star 变化：date vs 前一天（来自 trends.json）
             hist = self._trends.get(repo) or {}
             cur, prev = hist.get(date), hist.get(prev_date) if prev_date else None
@@ -1292,7 +1357,9 @@ class GitHubMonitorPlugin(Star):
         }
         handler = handlers.get(sub)
         if not handler:
-            return self._send_text(event, f"❌ 未知子指令: {sub}\n发送 /gh help 查看帮助")
+            return self._send_text(
+                event, f"❌ 未知子指令: {sub}\n发送 /gh help 查看帮助"
+            )
         try:
             return await handler(event, args)
         except Exception as e:
@@ -1308,28 +1375,45 @@ class GitHubMonitorPlugin(Star):
             subs.append(session)
             self._save_state()
 
-    async def _cmd_add(self, event: AstrMessageEvent, args: list[str]) -> MessageEventResult | None:
+    async def _cmd_add(
+        self, event: AstrMessageEvent, args: list[str]
+    ) -> MessageEventResult | None:
         if not args:
             return self._send_text(event, "❌ 用法: /gh add owner/repo")
         repo = self._parse_repo(args[0])
         if not repo:
-            return self._send_text(event, "❌ 仓库格式不正确，应为 owner/repo，例如: /gh add yunxiao258/astrbot_plugin_context_analyzer")
+            return self._send_text(
+                event,
+                "❌ 仓库格式不正确，应为 owner/repo，例如: /gh add yunxiao258/astrbot_plugin_context_analyzer",
+            )
         repos = self._state.setdefault("repos", {})
         if repo in repos:
             return self._send_text(event, f"ℹ️ 仓库 {repo} 已在监控列表中")
         # 验证仓库是否存在（404 不存在；401/403 为 Token 无效或限流，此时仍允许添加）
         status, _ = await self._gh_request(f"/repos/{repo}")
         if status == 404:
-            return self._send_text(event, f"❌ 仓库 {repo} 不存在（或为私有仓库且未配置 Token）")
+            return self._send_text(
+                event, f"❌ 仓库 {repo} 不存在（或为私有仓库且未配置 Token）"
+            )
         repos[repo] = {"last_commit": "", "last_release": "", "last_tag": ""}
         self._save_state()
         if status in (401, 403):
-            return self._send_text(event, f"✅ 已添加监控仓库: {repo}\n⚠️ 但当前 Token 无效或已限流，可能无法获取更新。请先 /gh settoken 设置有效 Token。")
+            return self._send_text(
+                event,
+                f"✅ 已添加监控仓库: {repo}\n⚠️ 但当前 Token 无效或已限流，可能无法获取更新。请先 /gh settoken 设置有效 Token。",
+            )
         if status == 0:
-            return self._send_text(event, f"✅ 已添加监控仓库: {repo}\n⚠️ 但当前网络无法访问 GitHub，请稍后使用 /gh check 验证。")
-        return self._send_text(event, f"✅ 已添加监控仓库: {repo}\n首次将建立基线，之后的更新会自动推送。")
+            return self._send_text(
+                event,
+                f"✅ 已添加监控仓库: {repo}\n⚠️ 但当前网络无法访问 GitHub，请稍后使用 /gh check 验证。",
+            )
+        return self._send_text(
+            event, f"✅ 已添加监控仓库: {repo}\n首次将建立基线，之后的更新会自动推送。"
+        )
 
-    async def _cmd_remove(self, event: AstrMessageEvent, args: list[str]) -> MessageEventResult | None:
+    async def _cmd_remove(
+        self, event: AstrMessageEvent, args: list[str]
+    ) -> MessageEventResult | None:
         if not args:
             return self._send_text(event, "❌ 用法: /gh remove owner/repo")
         repo = self._parse_repo(args[0])
@@ -1345,34 +1429,53 @@ class GitHubMonitorPlugin(Star):
             self._save_state()
         return self._send_text(event, f"🗑️ 已移除监控仓库: {repo}")
 
-    async def _cmd_list(self, event: AstrMessageEvent, args: list[str]) -> MessageEventResult | None:
+    async def _cmd_list(
+        self, event: AstrMessageEvent, args: list[str]
+    ) -> MessageEventResult | None:
         repos = self._state.get("repos", {})
         if not repos:
-            return self._send_text(event, "📭 当前没有监控任何仓库。\n使用 /gh add owner/repo 添加，或 /gh repos 查看你的仓库。")
+            return self._send_text(
+                event,
+                "📭 当前没有监控任何仓库。\n使用 /gh add owner/repo 添加，或 /gh repos 查看你的仓库。",
+            )
         lines = ["📋 当前监控的仓库:", "━━━━━━━━━━━━━━━━━━━━━━"]
         for repo in repos:
             last_commit = (repos[repo].get("last_commit") or "")[:7]
             last_release = repos[repo].get("last_release") or "-"
             lines.append(f"📍 {repo}")
-            lines.append(f"   最新提交: {last_commit or '未同步'} | 最新版本: {last_release}")
+            lines.append(
+                f"   最新提交: {last_commit or '未同步'} | 最新版本: {last_release}"
+            )
         subs = self._subscribers()
         lines.append("")
         lines.append(f"👥 订阅推送的会话: {len(subs)} 个")
         return self._send_text(event, "\n".join(lines))
 
-    async def _cmd_repos(self, event: AstrMessageEvent, args: list[str]) -> MessageEventResult | None:
+    async def _cmd_repos(
+        self, event: AstrMessageEvent, args: list[str]
+    ) -> MessageEventResult | None:
         status, repos = await self._get_user_repos()
         if status == 401:
-            return self._send_text(event, "❌ Token 无效或已过期。使用 /gh settoken <token> 重新设置。")
+            return self._send_text(
+                event, "❌ Token 无效或已过期。使用 /gh settoken <token> 重新设置。"
+            )
         if status == 403:
-            return self._send_text(event, "⚠️ GitHub API 已限流（Rate Limit）。请稍后再试，或设置 Token 提升限额。")
+            return self._send_text(
+                event,
+                "⚠️ GitHub API 已限流（Rate Limit）。请稍后再试，或设置 Token 提升限额。",
+            )
         if status != 200:
             return self._send_text(event, "❌ 获取仓库列表失败，请稍后再试。")
         if not repos:
             return self._send_text(event, "📭 未查询到任何仓库。")
         token = self._get_token()
-        owner = "Token 账号" if token else self.config.get("default_owner", "yunxiao258")
-        lines = [f"📚 {owner} 的仓库列表（共 {len(repos)} 个）:", "━━━━━━━━━━━━━━━━━━━━━━"]
+        owner = (
+            "Token 账号" if token else self.config.get("default_owner", "yunxiao258")
+        )
+        lines = [
+            f"📚 {owner} 的仓库列表（共 {len(repos)} 个）:",
+            "━━━━━━━━━━━━━━━━━━━━━━",
+        ]
         for r in repos:
             name = r.get("full_name", r.get("name", "?"))
             desc = (r.get("description") or "")[:40]
@@ -1383,25 +1486,37 @@ class GitHubMonitorPlugin(Star):
         lines.append("添加监控: /gh add <仓库名>")
         return self._send_text(event, "\n".join(lines))
 
-    async def _cmd_check(self, event: AstrMessageEvent, args: list[str]) -> MessageEventResult | None:
+    async def _cmd_check(
+        self, event: AstrMessageEvent, args: list[str]
+    ) -> MessageEventResult | None:
         if args:
             repo = self._parse_repo(args[0])
             if not repo:
-                return self._send_text(event, "❌ 仓库格式不正确，应为 owner/repo，例如: /gh check yunxiao258/astrbot_plugin_context_analyzer")
+                return self._send_text(
+                    event,
+                    "❌ 仓库格式不正确，应为 owner/repo，例如: /gh check yunxiao258/astrbot_plugin_context_analyzer",
+                )
         else:
             repo = None
         result = await self._manual_check(repo)
         return self._send_text(event, result)
 
-    async def _cmd_star(self, event: AstrMessageEvent, args: list[str]) -> MessageEventResult | None:
+    async def _cmd_star(
+        self, event: AstrMessageEvent, args: list[str]
+    ) -> MessageEventResult | None:
         """查看仓库近 7 天 Star 趋势（块字符文本图 + 24h/7d 变化数据）"""
         if not args:
             return self._send_text(event, "❌ 用法: /gh star owner/repo")
         repo = self._parse_repo(args[0])
         if not repo:
-            return self._send_text(event, "❌ 仓库格式不正确，应为 owner/repo，例如: /gh star yunxiao258/astrbot_plugin_context_analyzer")
+            return self._send_text(
+                event,
+                "❌ 仓库格式不正确，应为 owner/repo，例如: /gh star yunxiao258/astrbot_plugin_context_analyzer",
+            )
         if repo not in self._state.get("repos", {}):
-            return self._send_text(event, f"ℹ️ 仓库 {repo} 不在监控列表中，先 /gh add {repo}")
+            return self._send_text(
+                event, f"ℹ️ 仓库 {repo} 不在监控列表中，先 /gh add {repo}"
+            )
         # 先刷新今日 Star（命中 TTL 缓存则不额外请求 API），并顺手落盘记录
         try:
             stars = await self._get_repo_stars(repo)
@@ -1415,7 +1530,9 @@ class GitHubMonitorPlugin(Star):
         lines = [f"⭐ Star 趋势 [{repo}]（近 7 天）", "━━━━━━━━━━━━━━━━━━━━━━━━"]
         chart = self._build_star_chart(repo, 7)
         if not chart:
-            return self._send_text(event, f"📭 仓库 {repo} 暂无 Star 历史数据，稍后重试")
+            return self._send_text(
+                event, f"📭 仓库 {repo} 暂无 Star 历史数据，稍后重试"
+            )
         lines.extend(chart)
         c24 = self._star_change(repo, 1)
         c7 = self._star_change(repo, 7)
@@ -1432,7 +1549,9 @@ class GitHubMonitorPlugin(Star):
             lines.append("7d:  数据不足")
         return self._send_text(event, "\n".join(lines))
 
-    async def _cmd_daily(self, event: AstrMessageEvent, args: list[str]) -> MessageEventResult | None:
+    async def _cmd_daily(
+        self, event: AstrMessageEvent, args: list[str]
+    ) -> MessageEventResult | None:
         """手动触发每日趋势日报（汇总各订阅仓库昨日数据）"""
         report = self._build_daily_report()
         if not report:
@@ -1442,12 +1561,19 @@ class GitHubMonitorPlugin(Star):
         self._save_daily_stats()
         return self._send_text(event, report)
 
-    async def _cmd_settoken(self, event: AstrMessageEvent, args: list[str]) -> MessageEventResult | None:
+    async def _cmd_settoken(
+        self, event: AstrMessageEvent, args: list[str]
+    ) -> MessageEventResult | None:
         if not args:
-            return self._send_text(event, "❌ 用法: /gh settoken <token>\nToken 只保存在本机插件数据目录（Windows 上加密存储），不会上传。")
+            return self._send_text(
+                event,
+                "❌ 用法: /gh settoken <token>\nToken 只保存在本机插件数据目录（Windows 上加密存储），不会上传。",
+            )
         token = args[0].strip()
         if not re.fullmatch(r"[A-Za-z0-9_\-]+", token) or len(token) < 20:
-            return self._send_text(event, "❌ Token 格式不正确（应为 GitHub Personal Access Token）")
+            return self._send_text(
+                event, "❌ Token 格式不正确（应为 GitHub Personal Access Token）"
+            )
         # 先验证 Token 有效性（验证失败一律不保存，避免固化坏 Token）
         old_token = self._state.get("token", "")
         self._state["token"] = token
@@ -1460,26 +1586,39 @@ class GitHubMonitorPlugin(Star):
 
             self._state["token"] = secure_store(token)
             self._save_state()
-            return self._send_text(event, "✅ Token 已验证有效，已保存（Windows 加密存储，仅本机可读）。")
+            return self._send_text(
+                event, "✅ Token 已验证有效，已保存（Windows 加密存储，仅本机可读）。"
+            )
         elif status == 401:
             self._state["token"] = old_token  # 还原旧 Token
             return self._send_text(event, "❌ Token 无效（401 Unauthorized），未保存。")
         elif status == 403:
             self._state["token"] = old_token
-            return self._send_text(event, "❌ Token 验证被拒绝（403），可能无权限访问 /user，未保存。")
+            return self._send_text(
+                event, "❌ Token 验证被拒绝（403），可能无权限访问 /user，未保存。"
+            )
         else:
             self._state["token"] = old_token
-            return self._send_text(event, f"⚠️ 无法验证 Token（状态码 {status}，可能是网络错误），未保存，请重试。")
+            return self._send_text(
+                event,
+                f"⚠️ 无法验证 Token（状态码 {status}，可能是网络错误），未保存，请重试。",
+            )
 
-    async def _cmd_sub(self, event: AstrMessageEvent, args: list[str]) -> MessageEventResult | None:
+    async def _cmd_sub(
+        self, event: AstrMessageEvent, args: list[str]
+    ) -> MessageEventResult | None:
         session = event.unified_msg_origin
         subs = self._state.setdefault("subscribers", [])
         if session not in subs:
             subs.append(session)
             self._save_state()
-        return self._send_text(event, f"✅ 本会话已订阅仓库更新推送。\n退订请发送 /gh 退订")
+        return self._send_text(
+            event, "✅ 本会话已订阅仓库更新推送。\n退订请发送 /gh 退订"
+        )
 
-    async def _cmd_unsub(self, event: AstrMessageEvent, args: list[str]) -> MessageEventResult | None:
+    async def _cmd_unsub(
+        self, event: AstrMessageEvent, args: list[str]
+    ) -> MessageEventResult | None:
         session = event.unified_msg_origin
         subs = self._state.get("subscribers", [])
         if session in subs:
@@ -1487,7 +1626,9 @@ class GitHubMonitorPlugin(Star):
             self._save_state()
         return self._send_text(event, "🗑️ 本会话已退订仓库更新推送。")
 
-    async def _cmd_help(self, event: AstrMessageEvent, args: list[str]) -> MessageEventResult | None:
+    async def _cmd_help(
+        self, event: AstrMessageEvent, args: list[str]
+    ) -> MessageEventResult | None:
         help_text = (
             "🔧 GitHub 仓库监控插件 v" + PLUGIN_VERSION + "\n"
             "━━━━━━━━━━━━━━━━━━━━━━━━\n"

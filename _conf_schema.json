@@ -12,7 +12,8 @@
   "github_token": {
     "description": "GitHub Personal Access Token（可留空；用于访问私有仓库与提高 API 限额，也可用 /gh settoken 指令设置）",
     "type": "string",
-    "default": ""
+    "default": "",
+    "secret": true
   },
   "proxy": {
     "description": "HTTP 代理地址（如 http://127.0.0.1:7890；留空时自动读取系统代理环境变量）",

@@ -1,5 +1,5 @@
-# -*- coding: utf-8 -*-
 """github_monitor 插件单元测试：仓库解析、时间格式化、更新检测去重、并发广播、Star 趋势、标签过滤、每日日报"""
+
 import asyncio
 import copy
 import json
@@ -13,7 +13,7 @@ _PLUGIN_DIR = os.path.dirname(os.path.abspath(__file__))
 sys.path.insert(0, _PLUGIN_DIR)
 sys.path.insert(0, os.path.dirname(_PLUGIN_DIR))
 
-from main import GitHubMonitorPlugin, TIMEZONE_BJ  # noqa: E402
+from main import TIMEZONE_BJ, GitHubMonitorPlugin  # noqa: E402
 
 
 class FakeEvent:
@@ -93,20 +93,73 @@ class FakeSession:
         return FakeResponse(404, None)
 
 
-COMMIT1 = {"sha": "abc123", "html_url": "https://github.com/o/r/commit/abc123",
-           "commit": {"message": "fix bug\n\nlong body", "author": {"name": "Alice", "email": "a@x.com", "date": "2026-08-01T00:00:00Z"}}}
-COMMIT2 = {"sha": "def456", "html_url": "https://github.com/o/r/commit/def456",
-           "commit": {"message": "add feature", "author": {"name": "Bob", "date": "2026-08-02T00:00:00Z"}}}
-RELEASE = {"tag_name": "v1.2.0", "name": "v1.2.0", "body": "发布说明", "published_at": "2026-08-03T00:00:00Z", "html_url": "https://github.com/o/r/releases/tag/v1.2.0", "author": {"login": "bob"}}
-TAG = {"name": "v1.1.0", "commit": {"sha": "abc123"}, "html_url": "https://github.com/o/r/tree/v1.1.0"}
-ISSUE1 = {"number": 1, "title": "登录接口超时", "state": "open", "user": {"login": "alice"},
-          "created_at": "2026-08-01T00:00:00Z", "html_url": "https://github.com/o/r/issues/1", "body": "复现步骤…"}
-ISSUE2 = {"number": 2, "title": "支持深色模式", "state": "open", "user": {"login": "bob"},
-          "created_at": "2026-08-02T00:00:00Z", "html_url": "https://github.com/o/r/issues/2", "body": "建议新增…"}
-PR1 = {"number": 11, "title": "修复登录问题", "state": "open", "merged": False, "user": {"login": "carol"},
-       "created_at": "2026-08-02T00:00:00Z", "html_url": "https://github.com/o/r/pull/11", "body": "close #1"}
-PR2 = {"number": 12, "title": "合并深色模式", "state": "closed", "merged": True, "user": {"login": "dave"},
-       "created_at": "2026-08-03T00:00:00Z", "html_url": "https://github.com/o/r/pull/12", "body": "close #2"}
+COMMIT1 = {
+    "sha": "abc123",
+    "html_url": "https://github.com/o/r/commit/abc123",
+    "commit": {
+        "message": "fix bug\n\nlong body",
+        "author": {"name": "Alice", "email": "a@x.com", "date": "2026-08-01T00:00:00Z"},
+    },
+}
+COMMIT2 = {
+    "sha": "def456",
+    "html_url": "https://github.com/o/r/commit/def456",
+    "commit": {
+        "message": "add feature",
+        "author": {"name": "Bob", "date": "2026-08-02T00:00:00Z"},
+    },
+}
+RELEASE = {
+    "tag_name": "v1.2.0",
+    "name": "v1.2.0",
+    "body": "发布说明",
+    "published_at": "2026-08-03T00:00:00Z",
+    "html_url": "https://github.com/o/r/releases/tag/v1.2.0",
+    "author": {"login": "bob"},
+}
+TAG = {
+    "name": "v1.1.0",
+    "commit": {"sha": "abc123"},
+    "html_url": "https://github.com/o/r/tree/v1.1.0",
+}
+ISSUE1 = {
+    "number": 1,
+    "title": "登录接口超时",
+    "state": "open",
+    "user": {"login": "alice"},
+    "created_at": "2026-08-01T00:00:00Z",
+    "html_url": "https://github.com/o/r/issues/1",
+    "body": "复现步骤…",
+}
+ISSUE2 = {
+    "number": 2,
+    "title": "支持深色模式",
+    "state": "open",
+    "user": {"login": "bob"},
+    "created_at": "2026-08-02T00:00:00Z",
+    "html_url": "https://github.com/o/r/issues/2",
+    "body": "建议新增…",
+}
+PR1 = {
+    "number": 11,
+    "title": "修复登录问题",
+    "state": "open",
+    "merged": False,
+    "user": {"login": "carol"},
+    "created_at": "2026-08-02T00:00:00Z",
+    "html_url": "https://github.com/o/r/pull/11",
+    "body": "close #1",
+}
+PR2 = {
+    "number": 12,
+    "title": "合并深色模式",
+    "state": "closed",
+    "merged": True,
+    "user": {"login": "dave"},
+    "created_at": "2026-08-03T00:00:00Z",
+    "html_url": "https://github.com/o/r/pull/12",
+    "body": "close #2",
+}
 
 
 def C(d: dict) -> dict:
@@ -147,7 +200,9 @@ class TestParse(unittest.TestCase):
     def test_load_state_type_defense(self):
         p = make_plugin()
         with open(p._state_file, "w", encoding="utf-8") as f:
-            f.write('{"repos": {}, "subscribers": "oops", "initialized": ["a"], "token": 3}')
+            f.write(
+                '{"repos": {}, "subscribers": "oops", "initialized": ["a"], "token": 3}'
+            )
         st = p._load_state()
         self.assertEqual(st["subscribers"], [])
         self.assertEqual(st["initialized"], {"a"})  # list 自动转 set
@@ -177,12 +232,17 @@ class TestUpdateDetection(unittest.TestCase):
             routes["/tags"] = (200, tags)
         if stats:
             for sha, (add, dele) in stats.items():
-                routes[f"/commits/{sha}"] = (200, {"files": [{"additions": add, "deletions": dele}]})
+                routes[f"/commits/{sha}"] = (
+                    200,
+                    {"files": [{"additions": add, "deletions": dele}]},
+                )
         return routes
 
     def test_first_check_sets_baseline_no_notify(self):
         p = make_plugin()
-        p._session = FakeSession(self._routes(commits=[C(COMMIT1)], releases=[RELEASE], tags=[TAG]))
+        p._session = FakeSession(
+            self._routes(commits=[C(COMMIT1)], releases=[RELEASE], tags=[TAG])
+        )
         updates = asyncio.run(p._check_repo_updates("o/r"))
         self.assertEqual(updates, [])
         self.assertEqual(p._state["repos"]["o/r"]["last_commit"], "abc123")
@@ -190,12 +250,18 @@ class TestUpdateDetection(unittest.TestCase):
 
     def test_new_commits_detected(self):
         p = make_plugin()
-        p._state["repos"]["o/r"] = {"last_commit": "abc123", "last_release": "", "last_tag": ""}
+        p._state["repos"]["o/r"] = {
+            "last_commit": "abc123",
+            "last_release": "",
+            "last_tag": "",
+        }
         p._state["initialized"].add("o/r")
-        p._session = FakeSession(self._routes(
-            commits=[C(COMMIT2), C(COMMIT1)],
-            stats={"def456": (10, 2)},
-        ))
+        p._session = FakeSession(
+            self._routes(
+                commits=[C(COMMIT2), C(COMMIT1)],
+                stats={"def456": (10, 2)},
+            )
+        )
         updates = asyncio.run(p._check_repo_updates("o/r"))
         self.assertEqual(len(updates), 1)
         self.assertEqual(updates[0]["type"], "commit")
@@ -205,20 +271,30 @@ class TestUpdateDetection(unittest.TestCase):
 
     def test_release_and_tag_detected(self):
         p = make_plugin()
-        p._state["repos"]["o/r"] = {"last_commit": "abc123", "last_release": "v1.0.0", "last_tag": "v1.0.0"}
+        p._state["repos"]["o/r"] = {
+            "last_commit": "abc123",
+            "last_release": "v1.0.0",
+            "last_tag": "v1.0.0",
+        }
         p._state["initialized"].add("o/r")
-        p._session = FakeSession(self._routes(
-            commits=[C(COMMIT1)],
-            releases=[C(RELEASE)],
-            tags=[C(TAG)],
-        ))
+        p._session = FakeSession(
+            self._routes(
+                commits=[C(COMMIT1)],
+                releases=[C(RELEASE)],
+                tags=[C(TAG)],
+            )
+        )
         updates = asyncio.run(p._check_repo_updates("o/r"))
         kinds = {u["type"] for u in updates}
         self.assertEqual(kinds, {"release", "tag"})
 
     def test_api_error_no_crash(self):
         p = make_plugin()
-        p._state["repos"]["o/r"] = {"last_commit": "abc123", "last_release": "", "last_tag": ""}
+        p._state["repos"]["o/r"] = {
+            "last_commit": "abc123",
+            "last_release": "",
+            "last_tag": "",
+        }
         p._state["initialized"].add("o/r")
         p._session = FakeSession({})  # 全部 404
         updates = asyncio.run(p._check_repo_updates("o/r"))
@@ -227,7 +303,11 @@ class TestUpdateDetection(unittest.TestCase):
 
     def test_show_commit_stats_off(self):
         p = make_plugin(show_commit_stats=False)
-        p._state["repos"]["o/r"] = {"last_commit": "abc123", "last_release": "", "last_tag": ""}
+        p._state["repos"]["o/r"] = {
+            "last_commit": "abc123",
+            "last_release": "",
+            "last_tag": "",
+        }
         p._state["initialized"].add("o/r")
         p._session = FakeSession(self._routes(commits=[C(COMMIT2), C(COMMIT1)]))
         updates = asyncio.run(p._check_repo_updates("o/r"))
@@ -235,10 +315,12 @@ class TestUpdateDetection(unittest.TestCase):
 
     def test_issue_pr_first_check_sets_baseline(self):
         p = make_plugin()
-        p._session = FakeSession({
-            "/issues": (200, [C(ISSUE2), C(ISSUE1)]),
-            "/pulls": (200, [C(PR2), C(PR1)]),
-        })
+        p._session = FakeSession(
+            {
+                "/issues": (200, [C(ISSUE2), C(ISSUE1)]),
+                "/pulls": (200, [C(PR2), C(PR1)]),
+            }
+        )
         updates = asyncio.run(p._check_repo_updates("o/r"))
         self.assertEqual(updates, [])
         self.assertEqual(p._state["repos"]["o/r"]["last_issue"], 2)
@@ -247,14 +329,19 @@ class TestUpdateDetection(unittest.TestCase):
     def test_new_issue_and_pr_detected(self):
         p = make_plugin()
         p._state["repos"]["o/r"] = {
-            "last_commit": "", "last_release": "", "last_tag": "",
-            "last_issue": 1, "last_pr": 11,
+            "last_commit": "",
+            "last_release": "",
+            "last_tag": "",
+            "last_issue": 1,
+            "last_pr": 11,
         }
         p._state["initialized"].add("o/r")
-        p._session = FakeSession({
-            "/issues": (200, [C(ISSUE2), C(ISSUE1)]),
-            "/pulls": (200, [C(PR2), C(PR1)]),
-        })
+        p._session = FakeSession(
+            {
+                "/issues": (200, [C(ISSUE2), C(ISSUE1)]),
+                "/pulls": (200, [C(PR2), C(PR1)]),
+            }
+        )
         updates = asyncio.run(p._check_repo_updates("o/r"))
         kinds = {u["type"] for u in updates}
         self.assertEqual(kinds, {"issue", "pr"})
@@ -267,14 +354,19 @@ class TestUpdateDetection(unittest.TestCase):
     def test_issue_pr_disabled_skips(self):
         p = make_plugin(notify_issue=False, notify_pr=False)
         p._state["repos"]["o/r"] = {
-            "last_commit": "", "last_release": "", "last_tag": "",
-            "last_issue": 1, "last_pr": 11,
+            "last_commit": "",
+            "last_release": "",
+            "last_tag": "",
+            "last_issue": 1,
+            "last_pr": 11,
         }
         p._state["initialized"].add("o/r")
-        p._session = FakeSession({
-            "/issues": (200, [C(ISSUE2), C(ISSUE1)]),
-            "/pulls": (200, [C(PR2), C(PR1)]),
-        })
+        p._session = FakeSession(
+            {
+                "/issues": (200, [C(ISSUE2), C(ISSUE1)]),
+                "/pulls": (200, [C(PR2), C(PR1)]),
+            }
+        )
         updates = asyncio.run(p._check_repo_updates("o/r"))
         self.assertEqual(updates, [])
         # 禁用时不推进基线
@@ -283,9 +375,11 @@ class TestUpdateDetection(unittest.TestCase):
     def test_issues_endpoint_excludes_pulls(self):
         p = make_plugin()
         # /issues 端点混入 PR（带 pull_request 字段）时应剔除
-        p._session = FakeSession({
-            "/issues": (200, [C(ISSUE1), {**C(PR1), "pull_request": {"url": "x"}}]),
-        })
+        p._session = FakeSession(
+            {
+                "/issues": (200, [C(ISSUE1), {**C(PR1), "pull_request": {"url": "x"}}]),
+            }
+        )
         issues = asyncio.run(p._get_issues("o/r", per_page=10))
         self.assertEqual(len(issues), 1)
         self.assertEqual(issues[0]["number"], 1)
@@ -294,7 +388,9 @@ class TestUpdateDetection(unittest.TestCase):
 class TestBuildMessage(unittest.TestCase):
     def test_build_commit_message(self):
         p = make_plugin()
-        msg = p._build_update_message("o/r", [{"type": "commit", "items": [{**C(COMMIT2), "_stats": (10, 2)}]}])
+        msg = p._build_update_message(
+            "o/r", [{"type": "commit", "items": [{**C(COMMIT2), "_stats": (10, 2)}]}]
+        )
         self.assertIn("仓库更新提醒 [o/r]", msg)
         self.assertIn("新提交 #1", msg)
         self.assertIn("add feature", msg)
@@ -316,7 +412,9 @@ class TestBuildMessage(unittest.TestCase):
 
     def test_build_issue_message(self):
         p = make_plugin()
-        msg = p._build_update_message("o/r", [{"type": "issue", "items": [{**C(ISSUE1), "_summary": "认证超时"}]}])
+        msg = p._build_update_message(
+            "o/r", [{"type": "issue", "items": [{**C(ISSUE1), "_summary": "认证超时"}]}]
+        )
         self.assertIn("新 Issue #1", msg)
         self.assertIn("登录接口超时", msg)
         self.assertIn("🤖 摘要: 认证超时", msg)
@@ -324,7 +422,15 @@ class TestBuildMessage(unittest.TestCase):
 
     def test_build_pr_message(self):
         p = make_plugin()
-        msg = p._build_update_message("o/r", [{"type": "pr", "items": [C(PR1)], }])
+        msg = p._build_update_message(
+            "o/r",
+            [
+                {
+                    "type": "pr",
+                    "items": [C(PR1)],
+                }
+            ],
+        )
         self.assertIn("新 PR #11", msg)
         self.assertIn("修复登录问题", msg)
         self.assertIn("待合并", msg)
@@ -355,10 +461,19 @@ class TestFilterAndSummary(unittest.TestCase):
     def test_filter_updates_by_type(self):
         p = make_plugin(keyword_filters="feature")
         updates = [
-            {"type": "commit", "items": [C(COMMIT1), C(COMMIT2)]},  # fix bug / add feature
-            {"type": "release", "items": [{**C(RELEASE), "body": "修复若干问题"}]},  # 不命中
+            {
+                "type": "commit",
+                "items": [C(COMMIT1), C(COMMIT2)],
+            },  # fix bug / add feature
+            {
+                "type": "release",
+                "items": [{**C(RELEASE), "body": "修复若干问题"}],
+            },  # 不命中
             {"type": "tag", "items": [{**C(TAG), "name": "v1.2.0-feature"}]},  # 命中
-            {"type": "issue", "items": [{**C(ISSUE1), "title": "feature 请求"}]},  # 命中
+            {
+                "type": "issue",
+                "items": [{**C(ISSUE1), "title": "feature 请求"}],
+            },  # 命中
             {"type": "pr", "items": [C(PR1)]},  # 不命中
         ]
         filtered = p._filter_updates(updates)
@@ -387,13 +502,19 @@ class TestFilterAndSummary(unittest.TestCase):
 
     def test_check_respects_keyword_filter(self):
         p = make_plugin(keyword_filters="nonsense-keyword")
-        p._state["repos"]["o/r"] = {"last_commit": "abc123", "last_release": "v1.0.0", "last_tag": "v1.0.0"}
+        p._state["repos"]["o/r"] = {
+            "last_commit": "abc123",
+            "last_release": "v1.0.0",
+            "last_tag": "v1.0.0",
+        }
         p._state["initialized"].add("o/r")
-        p._session = FakeSession({
-            "/commits": (200, [C(COMMIT2), C(COMMIT1)]),
-            "/releases": (200, [C(RELEASE)]),
-            "/tags": (200, [C(TAG)]),
-        })
+        p._session = FakeSession(
+            {
+                "/commits": (200, [C(COMMIT2), C(COMMIT1)]),
+                "/releases": (200, [C(RELEASE)]),
+                "/tags": (200, [C(TAG)]),
+            }
+        )
         updates = asyncio.run(p._check_repo_updates("o/r"))
         self.assertEqual(updates, [])
         # 基线仍推进：被过滤的更新不会重复推送
@@ -401,12 +522,18 @@ class TestFilterAndSummary(unittest.TestCase):
 
     def test_min_stars_filters_repo(self):
         p = make_plugin(min_stars=100)
-        p._state["repos"]["o/r"] = {"last_commit": "abc123", "last_release": "", "last_tag": ""}
+        p._state["repos"]["o/r"] = {
+            "last_commit": "abc123",
+            "last_release": "",
+            "last_tag": "",
+        }
         p._state["initialized"].add("o/r")
-        session = FakeSession({
-            "/repos/o/r": (200, {"stargazers_count": 42}),
-            "/commits": (200, [C(COMMIT2), C(COMMIT1)]),
-        })
+        session = FakeSession(
+            {
+                "/repos/o/r": (200, {"stargazers_count": 42}),
+                "/commits": (200, [C(COMMIT2), C(COMMIT1)]),
+            }
+        )
         p._session = session
         updates = asyncio.run(p._check_repo_updates("o/r"))
         self.assertEqual(updates, [])
@@ -463,12 +590,22 @@ class TestFilterAndSummary(unittest.TestCase):
         p = make_plugin()
         msg = p._build_update_message(
             "o/r",
-            [{"type": "commit", "items": [{**C(COMMIT2), "_summary": "修复了登录问题"}]}],
+            [
+                {
+                    "type": "commit",
+                    "items": [{**C(COMMIT2), "_summary": "修复了登录问题"}],
+                }
+            ],
         )
         self.assertIn("🤖 摘要: 修复了登录问题", msg)
         msg2 = p._build_update_message(
             "o/r",
-            [{"type": "release", "items": [{**C(RELEASE), "_summary": "本次更新优化了性能"}]}],
+            [
+                {
+                    "type": "release",
+                    "items": [{**C(RELEASE), "_summary": "本次更新优化了性能"}],
+                }
+            ],
         )
         self.assertIn("🤖 摘要: 本次更新优化了性能", msg2)
 
@@ -526,7 +663,9 @@ class TestConcurrentBroadcast(unittest.TestCase):
 
 class TestFixes(unittest.TestCase):
     def test_safe_int_falls_back_on_dirty_config(self):
-        p = make_plugin(check_interval_minutes="abc", max_events_per_check=None, min_stars="")
+        p = make_plugin(
+            check_interval_minutes="abc", max_events_per_check=None, min_stars=""
+        )
         self.assertEqual(p._safe_int(p.config.get("check_interval_minutes", 5), 5), 5)
         self.assertEqual(p._safe_int(p.config.get("max_events_per_check", 5), 5), 5)
         self.assertEqual(p._safe_int(p.config.get("min_stars", 0), 0), 0)
@@ -537,18 +676,30 @@ class TestFixes(unittest.TestCase):
         # 提交数量超过 max_events_per_check=2 时仍能全部检测（per_page=30），通知截断为 2 条
         p = make_plugin(max_events_per_check=2)
         commits = [
-            {"sha": f"sha{i:02d}", "html_url": f"https://github.com/o/r/commit/sha{i:02d}",
-             "commit": {"message": f"c{i}", "author": {"name": "A", "date": "2026-08-02T00:00:00Z"}}}
+            {
+                "sha": f"sha{i:02d}",
+                "html_url": f"https://github.com/o/r/commit/sha{i:02d}",
+                "commit": {
+                    "message": f"c{i}",
+                    "author": {"name": "A", "date": "2026-08-02T00:00:00Z"},
+                },
+            }
             for i in range(5, 0, -1)  # sha05 ... sha01（最新在前）
         ]
-        p._state["repos"]["o/r"] = {"last_commit": "sha01", "last_release": "", "last_tag": ""}
+        p._state["repos"]["o/r"] = {
+            "last_commit": "sha01",
+            "last_release": "",
+            "last_tag": "",
+        }
         p._state["initialized"].add("o/r")
         p.config["show_commit_stats"] = False
-        p._session = FakeSession({
-            "/commits": (200, commits),
-            "/releases": (200, []),
-            "/tags": (200, []),
-        })
+        p._session = FakeSession(
+            {
+                "/commits": (200, commits),
+                "/releases": (200, []),
+                "/tags": (200, []),
+            }
+        )
         updates = asyncio.run(p._check_repo_updates("o/r"))
         self.assertEqual(len(updates), 1)
         self.assertEqual(len(updates[0]["items"]), 2)  # 通知条数上限 2
@@ -557,9 +708,14 @@ class TestFixes(unittest.TestCase):
 
     def test_remove_under_lock_does_not_resurrect(self):
         p = make_plugin()
-        p._state["repos"]["o/r"] = {"last_commit": "abc", "last_release": "", "last_tag": ""}
+        p._state["repos"]["o/r"] = {
+            "last_commit": "abc",
+            "last_release": "",
+            "last_tag": "",
+        }
         p._state["initialized"].add("o/r")
         p._session = FakeSession({})
+
         # 先 remove（持锁），再并发检查已删仓库 → 检查会重建吗？remove 持锁后检查列表不含它
         async def scenario():
             await p._cmd_remove(FakeEvent(), ["o/r"])
@@ -586,6 +742,7 @@ class TestFixes(unittest.TestCase):
         state_file = os.path.join(tmp, "state.json")
         with open(state_file, "w", encoding="utf-8") as f:
             import json
+
             json.dump({"repos": {"good": {"last_commit": "x"}, "bad": "not-a-dict"}}, f)
         p._state_file = state_file
         p._state = p._load_state()
@@ -643,6 +800,7 @@ class TestCommands(unittest.TestCase):
         p._session = FakeSession({"/user": (200, {"login": "yunxiao258"})})
         ev = FakeEvent()
         import secret
+
         original = secret.secure_store
 
         def fake_store(token):
@@ -750,7 +908,7 @@ class TestStarTrends(unittest.TestCase):
         lines = p._build_star_chart("o/r", 7)
         self.assertEqual(len(lines), 7)
         self.assertIn(dstr(-6)[5:], lines[0])
-        self.assertTrue(any("█" in l for l in lines))  # 最高值应为满格
+        self.assertTrue(any("█" in l for l in lines))  # 最高值应为满格  # noqa: E741
 
     def test_build_star_chart_empty(self):
         p = make_plugin()
@@ -809,11 +967,15 @@ class TestStarTrends(unittest.TestCase):
     def test_load_trends_dirty_data(self):
         p = make_plugin()
         with open(p._trends_file, "w", encoding="utf-8") as f:
-            json.dump({
-                "_alerts": {"o/r": dstr(), "bad": 3},
-                "o/r": {dstr(): 100, "坏键": 1, dstr(-1): "x", dstr(-2): -5},
-                "bad": "not-a-dict",
-            }, f, ensure_ascii=False)
+            json.dump(
+                {
+                    "_alerts": {"o/r": dstr(), "bad": 3},
+                    "o/r": {dstr(): 100, "坏键": 1, dstr(-1): "x", dstr(-2): -5},
+                    "bad": "not-a-dict",
+                },
+                f,
+                ensure_ascii=False,
+            )
         p._trends = p._load_trends()
         self.assertEqual(p._trends["o/r"], {dstr(): 100})
         self.assertEqual(p._trend_alerts, {"o/r": dstr()})
@@ -841,15 +1003,18 @@ class TestStarTrends(unittest.TestCase):
 class TestIssuePrTags(unittest.TestCase):
     """Issue/PR 标签过滤：配置为空全通过、命中保留、未命中剔除且基线照常推进"""
 
-    ISSUE_BUG = {**ISSUE2, "labels": [{"name": "bug"}]}                  # number 2
-    ISSUE_FEATURE = {**ISSUE1, "labels": [{"name": "enhancement"}]}      # number 1
-    PR_BUG = {**PR2, "labels": [{"name": "bug"}]}                        # number 12
-    PR_NO_LABEL = {**PR1, "labels": []}                                  # number 11
+    ISSUE_BUG = {**ISSUE2, "labels": [{"name": "bug"}]}  # number 2
+    ISSUE_FEATURE = {**ISSUE1, "labels": [{"name": "enhancement"}]}  # number 1
+    PR_BUG = {**PR2, "labels": [{"name": "bug"}]}  # number 12
+    PR_NO_LABEL = {**PR1, "labels": []}  # number 11
 
     def _repo_state(self):
         return {
-            "last_commit": "", "last_release": "", "last_tag": "",
-            "last_issue": 1, "last_pr": 11,
+            "last_commit": "",
+            "last_release": "",
+            "last_tag": "",
+            "last_issue": 1,
+            "last_pr": 11,
         }
 
     def test_tags_empty_no_filter(self):
@@ -875,10 +1040,12 @@ class TestIssuePrTags(unittest.TestCase):
         p = make_plugin(issue_tags="bug")
         p._state["repos"]["o/r"] = self._repo_state()
         p._state["initialized"].add("o/r")
-        p._session = FakeSession({
-            "/issues": (200, [C(self.ISSUE_BUG), C(self.ISSUE_FEATURE)]),
-            "/pulls": (200, [C(self.PR_BUG), C(self.PR_NO_LABEL)]),
-        })
+        p._session = FakeSession(
+            {
+                "/issues": (200, [C(self.ISSUE_BUG), C(self.ISSUE_FEATURE)]),
+                "/pulls": (200, [C(self.PR_BUG), C(self.PR_NO_LABEL)]),
+            }
+        )
         updates = asyncio.run(p._check_repo_updates("o/r"))
         kinds = {u["type"] for u in updates}
         # issue_tags=bug：仅带 bug 标签的 Issue 保留；pull_tags 为空 → PR 全通过
@@ -894,10 +1061,12 @@ class TestIssuePrTags(unittest.TestCase):
         p = make_plugin(pull_tags="bug")
         p._state["repos"]["o/r"] = self._repo_state()
         p._state["initialized"].add("o/r")
-        p._session = FakeSession({
-            "/issues": (200, [C(self.ISSUE_BUG), C(self.ISSUE_FEATURE)]),
-            "/pulls": (200, [C(self.PR_BUG), C(self.PR_NO_LABEL)]),
-        })
+        p._session = FakeSession(
+            {
+                "/issues": (200, [C(self.ISSUE_BUG), C(self.ISSUE_FEATURE)]),
+                "/pulls": (200, [C(self.PR_BUG), C(self.PR_NO_LABEL)]),
+            }
+        )
         updates = asyncio.run(p._check_repo_updates("o/r"))
         kinds = {u["type"] for u in updates}
         self.assertEqual(kinds, {"issue", "pr"})
@@ -909,10 +1078,12 @@ class TestIssuePrTags(unittest.TestCase):
         p = make_plugin(issue_tags="nonsense", pull_tags="nonsense")
         p._state["repos"]["o/r"] = self._repo_state()
         p._state["initialized"].add("o/r")
-        p._session = FakeSession({
-            "/issues": (200, [C(self.ISSUE_BUG), C(self.ISSUE_FEATURE)]),
-            "/pulls": (200, [C(self.PR_BUG), C(self.PR_NO_LABEL)]),
-        })
+        p._session = FakeSession(
+            {
+                "/issues": (200, [C(self.ISSUE_BUG), C(self.ISSUE_FEATURE)]),
+                "/pulls": (200, [C(self.PR_BUG), C(self.PR_NO_LABEL)]),
+            }
+        )
         updates = asyncio.run(p._check_repo_updates("o/r"))
         self.assertEqual(updates, [])
         # 基线推进：被过滤条目不会重复推送
@@ -937,8 +1108,24 @@ class TestDailyReport(unittest.TestCase):
         p = make_plugin()
         p._state["repos"] = {"o/r": {}, "o/r2": {}}
         p._daily_stats = {
-            "o/r": {dstr(-1): {"commits": 3, "releases": 1, "tags": 0, "issues": 2, "prs": 1}},
-            "o/r2": {dstr(-1): {"commits": 0, "releases": 0, "tags": 0, "issues": 0, "prs": 0}},
+            "o/r": {
+                dstr(-1): {
+                    "commits": 3,
+                    "releases": 1,
+                    "tags": 0,
+                    "issues": 2,
+                    "prs": 1,
+                }
+            },
+            "o/r2": {
+                dstr(-1): {
+                    "commits": 0,
+                    "releases": 0,
+                    "tags": 0,
+                    "issues": 0,
+                    "prs": 0,
+                }
+            },
         }
         p._trends = {
             "o/r": {dstr(-2): 100, dstr(-1): 110},
@@ -976,7 +1163,15 @@ class TestDailyReport(unittest.TestCase):
         p = make_plugin()
         p._state["repos"] = {"o/r": {}}
         p._daily_stats = {
-            "o/r": {dstr(-1): {"commits": 5, "releases": 0, "tags": 0, "issues": 0, "prs": 0}}
+            "o/r": {
+                dstr(-1): {
+                    "commits": 5,
+                    "releases": 0,
+                    "tags": 0,
+                    "issues": 0,
+                    "prs": 0,
+                }
+            }
         }
         result = asyncio.run(p._cmd_daily(FakeEvent(), []))
         self.assertIn("提交 5", result[0].text)
@@ -992,7 +1187,15 @@ class TestDailyReport(unittest.TestCase):
         p = make_plugin(daily_report_time="00:00")  # 必然已过
         p._state["repos"] = {"o/r": {}}
         p._daily_stats = {
-            "o/r": {dstr(-1): {"commits": 2, "releases": 0, "tags": 0, "issues": 0, "prs": 0}}
+            "o/r": {
+                dstr(-1): {
+                    "commits": 2,
+                    "releases": 0,
+                    "tags": 0,
+                    "issues": 0,
+                    "prs": 0,
+                }
+            }
         }
         sent = []
 
@@ -1012,7 +1215,15 @@ class TestDailyReport(unittest.TestCase):
         p = make_plugin(daily_report_enabled=False, daily_report_time="00:00")
         p._state["repos"] = {"o/r": {}}
         p._daily_stats = {
-            "o/r": {dstr(-1): {"commits": 1, "releases": 0, "tags": 0, "issues": 0, "prs": 0}}
+            "o/r": {
+                dstr(-1): {
+                    "commits": 1,
+                    "releases": 0,
+                    "tags": 0,
+                    "issues": 0,
+                    "prs": 0,
+                }
+            }
         }
         sent = []
 
@@ -1028,7 +1239,15 @@ class TestDailyReport(unittest.TestCase):
         p = make_plugin(daily_report_time="abc")
         p._state["repos"] = {"o/r": {}}
         p._daily_stats = {
-            "o/r": {dstr(-1): {"commits": 1, "releases": 0, "tags": 0, "issues": 0, "prs": 0}}
+            "o/r": {
+                dstr(-1): {
+                    "commits": 1,
+                    "releases": 0,
+                    "tags": 0,
+                    "issues": 0,
+                    "prs": 0,
+                }
+            }
         }
         sent = []
 
@@ -1050,8 +1269,20 @@ class TestDailyReport(unittest.TestCase):
         p = make_plugin()
         p._daily_stats = {
             "o/r": {
-                dstr(-40): {"commits": 1, "releases": 0, "tags": 0, "issues": 0, "prs": 0},
-                dstr(-1): {"commits": 2, "releases": 0, "tags": 0, "issues": 0, "prs": 0},
+                dstr(-40): {
+                    "commits": 1,
+                    "releases": 0,
+                    "tags": 0,
+                    "issues": 0,
+                    "prs": 0,
+                },
+                dstr(-1): {
+                    "commits": 2,
+                    "releases": 0,
+                    "tags": 0,
+                    "issues": 0,
+                    "prs": 0,
+                },
             },
         }
         p._daily_last_sent = dstr()
@@ -1070,14 +1301,18 @@ class TestDailyReport(unittest.TestCase):
         # 端到端：检查更新后 daily_stats 记录真实新增数（即使被关键词过滤仍计数）
         p = make_plugin(keyword_filters="nonsense")
         p._state["repos"]["o/r"] = {
-            "last_commit": "abc123", "last_release": "v1.0.0", "last_tag": "v1.0.0",
+            "last_commit": "abc123",
+            "last_release": "v1.0.0",
+            "last_tag": "v1.0.0",
         }
         p._state["initialized"].add("o/r")
-        p._session = FakeSession({
-            "/commits": (200, [C(COMMIT2), C(COMMIT1)]),
-            "/releases": (200, [C(RELEASE)]),
-            "/tags": (200, [C(TAG)]),
-        })
+        p._session = FakeSession(
+            {
+                "/commits": (200, [C(COMMIT2), C(COMMIT1)]),
+                "/releases": (200, [C(RELEASE)]),
+                "/tags": (200, [C(TAG)]),
+            }
+        )
         asyncio.run(p._check_repo_updates("o/r"))
         day = p._daily_stats["o/r"][dstr()]
         self.assertEqual(day["commits"], 1)
@@ -1104,6 +1339,7 @@ class TestV131ProxyAndSubscribers(unittest.TestCase):
 
     def test_send_skips_inactive_platforms(self):
         from types import SimpleNamespace
+
         sent = []
 
         async def fake_send(session, chain):
@@ -1111,7 +1347,9 @@ class TestV131ProxyAndSubscribers(unittest.TestCase):
             if session.startswith("bad:"):
                 raise RuntimeError("")
 
-        p = make_plugin(default_subscribers="live:GroupMessage:1, dead:GroupMessage:2, bad:GroupMessage:3")
+        p = make_plugin(
+            default_subscribers="live:GroupMessage:1, dead:GroupMessage:2, bad:GroupMessage:3"
+        )
         p.context = SimpleNamespace(
             send_message=fake_send,
             platform_manager=SimpleNamespace(

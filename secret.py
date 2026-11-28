@@ -7,7 +7,15 @@
 import base64
 import ctypes
 import sys
-from ctypes import POINTER, Structure, byref, c_ubyte, c_ulong, cast, create_string_buffer
+from ctypes import (
+    POINTER,
+    Structure,
+    byref,
+    c_ubyte,
+    c_ulong,
+    cast,
+    create_string_buffer,
+)
 
 
 class DATA_BLOB(Structure):
